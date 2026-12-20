@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <title>Dissonance Timer</title>
+  <link rel="stylesheet" href="assets/fonts.css">
+  <link rel="stylesheet" href="style.css">
+  <script src="renderer.js" defer></script>
+</head>
+<body>
+  <div id="app">
+    <header class="titlebar">
+      <div class="brand">
+        <img class="brand-logo" src="assets/logo.svg" alt="" width="24" height="24" draggable="false">
+        <span class="brand-name">Dissonance Timer</span>
+      </div>
+      <div class="top-actions">
+        <button id="open-schedule" class="icon-button" type="button" aria-label="Расписание" title="Расписание" aria-haspopup="dialog" aria-expanded="false" aria-controls="info-popover">
+          <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" focusable="false">
+            <circle cx="12" cy="12" r="8.25" fill="none" stroke="currentColor" stroke-width="1.7"/>
+            <path d="M12 7.4 V12 L15.1 14.1" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+        </button>
+        <button id="open-rules" class="icon-button" type="button" aria-label="Правила" title="Правила" aria-haspopup="dialog" aria-expanded="false" aria-controls="info-popover">
+          <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" focusable="false">
+            <circle cx="12" cy="12" r="3.1" fill="none" stroke="currentColor" stroke-width="1.7"/>
+            <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+        </button>
+        <button id="hide-window" class="icon-button" type="button" aria-label="Скрыть в трей" title="Скрыть в трей">
+          <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" focusable="false">
+            <path d="M6.5 6.5 L17.5 17.5 M17.5 6.5 L6.5 17.5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>
+          </svg>
+        </button>
+      </div>
+    </header>
+
+    <main class="timer">
+      <div id="time-grid" class="time-grid" role="timer" aria-live="off" aria-label="До выключения 00:00:00">
+        <div class="unit">
+          <span id="hours" class="digits">00</span>
+          <span class="label">ЧАСЫ</span>
+        </div>
+        <span class="colon" aria-hidden="true">:</span>
+        <div class="unit">
+          <span id="minutes" class="digits">00</span>
+          <span class="label">МИНУТЫ</span>
+        </div>
+        <span class="colon" aria-hidden="true">:</span>
+        <div class="unit">
+          <span id="seconds" class="digits">00</span>
+          <span class="label">СЕКУНДЫ</span>
+        </div>
+      </div>
+    </main>
+
+    <footer class="footer">
+      <div class="footer-info">
+        <div id="shutdown-row" class="shutdown-row">
+          <span class="shutdown-lead">выключить</span>
+          <span class="shutdown-sep" aria-hidden="true">·</span>
+          <span id="shutdown-when" class="shutdown-when">сегодня в 21:00</span>
+        </div>
+        <div id="budget" class="budget">осталось 30 из 30 мин</div>
+      </div>
+      <div class="footer-actions">
+        <button id="add-5" class="add-button" type="button">+5 мин</button>
+        <button id="add-10" class="add-button" type="button">+10 мин</button>
+      </div>
+    </footer>
+
+    <section id="info-popover" class="popover" role="dialog" aria-labelledby="info-title" hidden tabindex="-1">
+      <h2 id="info-title" class="popover-title"></h2>
+      <ul id="info-list" class="popover-list"></ul>
+      <p id="info-version" class="popover-version" hidden></p>
+    </section>
+  </div>
+</body>
+</html>
