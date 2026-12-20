@@ -8,7 +8,7 @@ const { StateStore } = require('./state-store.js');
 const { createWindowsIntegration } = require('./windows-integration.js');
 const { createTimerController } = require('./timer-controller.js');
 const { buildSnapshot } = require('./schedule.js');
-const { buildTrayTooltip, buildTrayMenuTemplate } = require('./tray-menu.js');
+const { buildTrayTooltip, buildTrayMenuKey, buildTrayMenuTemplate } = require('./tray-menu.js');
 
 const APP_USER_MODEL_ID = 'com.dissonance.timer';
 const TICK_INTERVAL_MS = 250;
@@ -71,6 +71,7 @@ let controller = null;
 let mainWindow = null;
 let tray = null;
 let isQuitting = false;
+let showRequested = false;
 let lastTrayMenuKey = null;
 
 function stateFilePath() {
@@ -90,21 +91,10 @@ function safeTick() {
 
 function showWindow() {
   if (!mainWindow || mainWindow.isDestroyed()) return;
+  showRequested = false;
   if (mainWindow.isMinimized()) mainWindow.restore();
   mainWindow.show();
   mainWindow.focus();
-}
-
-function trayMenuKey(snapshot) {
-  const minutesLeft = Math.floor(Math.max(0, snapshot.remainingMs) / 60000);
-  return [
-    snapshot.deadlineAt,
-    snapshot.overdue,
-    snapshot.extensionMinutes,
-    snapshot.spentMinutes,
-    snapshot.remainingBudget,
-    minutesLeft,
-  ].join('|');
 }
 
 const trayMenuHandlers = {
@@ -121,7 +111,7 @@ function handleSnapshot(snapshot) {
   if (!tray) return;
   try {
     tray.setToolTip(buildTrayTooltip(snapshot));
-    const key = trayMenuKey(snapshot);
+    const key = buildTrayMenuKey(snapshot);
     if (key !== lastTrayMenuKey) {
       lastTrayMenuKey = key;
       tray.setContextMenu(Menu.buildFromTemplate(buildTrayMenuTemplate(snapshot, trayMenuHandlers)));
@@ -196,7 +186,11 @@ function createWindow() {
   mainWindow.loadFile(indexPath);
 
   mainWindow.once('ready-to-show', () => {
-    if (!isQuitting && !startHidden) {
+    if (isQuitting) return;
+    // Honor a second-instance request that arrived before the window existed,
+    // even when this instance was started hidden for autostart.
+    if (!startHidden || showRequested) {
+      showRequested = false;
       mainWindow.show();
     }
   });
@@ -254,7 +248,7 @@ function createTray() {
     }
     if (snapshot) {
       tray.setToolTip(buildTrayTooltip(snapshot));
-      lastTrayMenuKey = trayMenuKey(snapshot);
+      lastTrayMenuKey = buildTrayMenuKey(snapshot);
       tray.setContextMenu(Menu.buildFromTemplate(buildTrayMenuTemplate(snapshot, trayMenuHandlers)));
     }
 
@@ -306,24 +300,29 @@ function startPrimary() {
 async function runScheduledShutdown() {
   await app.whenReady();
   const now = clock();
+  let snapshot = null;
   try {
     const scheduledStore = new StateStore({ filePath: stateFilePath(), now: clock });
-    const snapshot = buildSnapshot(scheduledStore.getState(now), now);
-    if (snapshot.overdue) {
-      await integration.shutdownNow();
-    }
+    snapshot = buildSnapshot(scheduledStore.getState(now), now);
   } catch (error) {
     logger.error('Dissonance Timer: scheduled shutdown check failed:', error);
     // Fail towards enforcing the schedule: an unreadable state falls back to
     // the base 21:00 deadline.
     try {
-      const fallback = buildSnapshot(null, now);
-      if (fallback.overdue) {
-        await integration.shutdownNow();
-      }
+      snapshot = buildSnapshot(null, now);
     } catch (fallbackError) {
       logger.error('Dissonance Timer: fallback shutdown check failed:', fallbackError);
     }
+  }
+
+  // The shutdown call is isolated from state loading and its own try/catch so
+  // a rejection can never trigger a second attempt.
+  try {
+    if (snapshot && snapshot.overdue) {
+      await integration.shutdownNow();
+    }
+  } catch (error) {
+    logger.error('Dissonance Timer: shutdown attempt failed:', error);
   } finally {
     // Graceful quit (not app.exit) so Chromium's utility processes are torn
     // down with us instead of lingering as orphans after this short-lived run.
@@ -332,11 +331,15 @@ async function runScheduledShutdown() {
 }
 
 if (isScheduledRun) {
-  runScheduledShutdown();
+  runScheduledShutdown().catch((error) => {
+    logger.error('Dissonance Timer: scheduled shutdown run failed:', error);
+    app.quit();
+  });
 } else if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
   app.on('second-instance', () => {
+    showRequested = true;
     showWindow();
   });
   // Closing the window only hides it; keep the timer process alive even if
@@ -344,5 +347,6 @@ if (isScheduledRun) {
   app.on('window-all-closed', () => {});
   app.whenReady().then(startPrimary).catch((error) => {
     logger.error('Dissonance Timer: failed to start:', error);
+    app.quit();
   });
 }

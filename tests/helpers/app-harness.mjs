@@ -29,11 +29,13 @@ export async function launchApp({
     cwd: ROOT,
     env: {
       ...process.env,
+      ...env,
+      // Safety invariants are placed last so callers cannot override them;
+      // extra variables such as NORI_TEST_SHUTDOWN_MARKER still pass through.
       NORI_TEST_MODE: '1',
       NORI_TEST_NOW: now,
       NORI_TEST_FROZEN: frozen ? '1' : '0',
       NORI_TEST_USER_DATA: userDataDir,
-      ...env,
     },
   });
 

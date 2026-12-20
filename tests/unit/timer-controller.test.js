@@ -310,6 +310,82 @@ test('week rollover in running controller', (t) => {
   assert.equal(snapshots.length, emittedBeforeRollover + 1);
 });
 
+test('failed weekly-rollover write does not freeze the timer or suppress shutdown', (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dissonance-controller-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+
+  let current = at(2026, 12, 20, 20, 0);
+  const now = () => current;
+  let failWrites = false;
+  const fsImpl = {
+    ...fs,
+    renameSync(from, to) {
+      if (failWrites) throw new Error('disk full');
+      return fs.renameSync(from, to);
+    },
+  };
+  const store = new StateStore({ filePath: path.join(dir, 'state.json'), now, fsImpl });
+  const calls = { reschedules: [], shutdowns: 0 };
+  const integration = {
+    rescheduleFallback(dueAt) {
+      calls.reschedules.push(dueAt.getTime());
+      return Promise.resolve();
+    },
+    shutdownNow() {
+      calls.shutdowns += 1;
+      return Promise.resolve();
+    },
+  };
+  const snapshots = [];
+  const controller = createTimerController({
+    store,
+    integration,
+    now,
+    onSnapshot: (snapshot) => snapshots.push(snapshot),
+  });
+
+  controller.initialize();
+  assert.deepEqual(calls.reschedules, [at(2026, 12, 20, 21, 0).getTime()]);
+  assert.equal(calls.shutdowns, 0);
+  assert.equal(snapshots.at(-1).weekStartKey, '2026-12-14');
+
+  // From now on every disk write fails, including the Monday rollover write.
+  failWrites = true;
+
+  current = at(2026, 12, 21, 9, 0, 0);
+  let snapshot;
+  assert.doesNotThrow(() => {
+    snapshot = controller.tick();
+  });
+  assert.equal(snapshot.weekStartKey, '2026-12-21');
+  assert.equal(snapshot.spentMinutes, 0);
+  assert.equal(snapshot.remainingBudget, 30);
+  assert.equal(snapshot.deadlineTime, '21:00');
+  assert.equal(snapshot.overdue, false);
+  assert.equal(calls.shutdowns, 0);
+  assert.deepEqual(calls.reschedules, [
+    at(2026, 12, 20, 21, 0).getTime(),
+    at(2026, 12, 21, 21, 0).getTime(),
+  ]);
+  assert.equal(snapshots.at(-1).weekStartKey, '2026-12-21');
+  assert.equal(snapshots.at(-1).remainingBudget, 30);
+
+  current = at(2026, 12, 21, 9, 0, 1);
+  assert.deepEqual(controller.addTime(5), { ok: false, reason: 'save_failed' });
+  assert.equal(controller.getSnapshot().spentMinutes, 0);
+  assert.equal(controller.getSnapshot().remainingBudget, 30);
+
+  current = at(2026, 12, 21, 21, 0, 0, 0);
+  let atDeadline;
+  assert.doesNotThrow(() => {
+    atDeadline = controller.tick();
+  });
+  assert.equal(calls.shutdowns, 1);
+  assert.equal(atDeadline.overdue, true);
+  assert.equal(atDeadline.remainingMs, 0);
+  assert.equal(snapshots.at(-1).overdue, true);
+});
+
 test('emits only when displayed state changes', (t) => {
   const { controller, snapshots, setTime, now } = setup(t, at(2026, 12, 20, 20, 50, 0));
   controller.initialize();

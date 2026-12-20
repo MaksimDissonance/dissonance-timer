@@ -34,8 +34,11 @@ class StateStore {
     return this.state;
   }
 
-  // Returns the state valid for now, persisting the reset when the week or
-  // the day rolls over while the store is open.
+  // Returns the state valid for now. When the week or the day rolls over
+  // while the store is open, the normalized state is adopted in memory
+  // unconditionally and persisted best-effort: a failed rollover write must
+  // never freeze the timer or suppress the 21:00 shutdown. addTime still
+  // writes before committing, so a later successful add heals the disk.
   getState(now = this.now()) {
     if (!this.state) {
       this.load();
@@ -43,8 +46,12 @@ class StateStore {
 
     const normalized = schedule.normalizeState(this.state, now);
     if (normalized !== this.state) {
-      this._write(normalized);
       this.state = normalized;
+      try {
+        this._write(normalized);
+      } catch (error) {
+        // Best-effort persistence on rollover; keep running from memory.
+      }
     }
 
     return this.state;

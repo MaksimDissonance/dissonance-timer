@@ -4,6 +4,8 @@ const path = require('node:path');
 
 const TASK_NAME = 'Dissonance Timer Shutdown';
 const SHUTDOWN_ARGS = Object.freeze(['/s', '/t', '0', '/f']);
+// A hung PowerShell must not stall the serialized fallback queue forever.
+const FALLBACK_REGISTER_TIMEOUT_MS = 30000;
 
 function psQuote(value) {
   return `'${String(value).replace(/'/g, "''")}'`;
@@ -68,7 +70,12 @@ function createWindowsIntegration({
           };
 
           try {
-            execFileImpl(command.file, command.args, { windowsHide: true }, done);
+            execFileImpl(
+              command.file,
+              command.args,
+              { windowsHide: true, timeout: FALLBACK_REGISTER_TIMEOUT_MS },
+              done
+            );
           } catch (error) {
             logger.warn('Dissonance Timer: failed to register fallback shutdown task:', error);
             resolve();

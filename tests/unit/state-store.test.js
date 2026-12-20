@@ -114,6 +114,66 @@ test('write failure leaves memory and disk unchanged', (t) => {
   assert.deepEqual(JSON.parse(fs.readFileSync(filePath, 'utf8')), EMPTY_STATE);
 });
 
+test('failed rollover write adopts the new week in memory and never throws', (t) => {
+  const filePath = tempStateFile(t);
+  const sunday = at(2026, 12, 20, 20, 0);
+  const monday = at(2026, 12, 21, 0, 0);
+  let failWrites = false;
+  let renameAttempts = 0;
+  const fsImpl = {
+    ...fs,
+    renameSync(from, to) {
+      renameAttempts += 1;
+      if (failWrites) throw new Error('disk full');
+      return fs.renameSync(from, to);
+    },
+  };
+  const store = new StateStore({ filePath, now: () => sunday, fsImpl });
+  for (let i = 0; i < 3; i += 1) {
+    assert.equal(store.addTime(10, sunday).ok, true);
+  }
+  assert.equal(S.spentMinutes(store.getState(sunday)), 30);
+
+  const newWeek = { version: 1, weekStart: '2026-12-21', addedByDay: {} };
+  failWrites = true;
+  renameAttempts = 0;
+
+  const mondayState = store.getState(monday);
+  assert.deepEqual(mondayState, newWeek);
+  assert.equal(S.spentMinutes(mondayState), 0);
+  assert.equal(30 - S.spentMinutes(mondayState), 30);
+  // Exactly one best-effort write attempt was made for the rollover.
+  assert.equal(renameAttempts, 1);
+
+  // Repeated getState calls are stable and neither re-throw nor re-write.
+  assert.deepEqual(store.getState(at(2026, 12, 21, 9, 0)), newWeek);
+  assert.deepEqual(store.getState(at(2026, 12, 21, 20, 59)), newWeek);
+  assert.equal(renameAttempts, 1);
+
+  // addTime still writes first and throws on failure, leaving memory unchanged.
+  assert.throws(() => store.addTime(5, at(2026, 12, 21, 9, 0)), /disk full/);
+  assert.equal(renameAttempts, 2);
+  assert.deepEqual(store.getState(at(2026, 12, 21, 9, 0)), newWeek);
+  assert.equal(S.spentMinutes(store.getState(at(2026, 12, 21, 9, 0))), 0);
+  // Disk still holds the old week because the rollover write failed.
+  assert.deepEqual(JSON.parse(fs.readFileSync(filePath, 'utf8')), {
+    version: 1,
+    weekStart: '2026-12-14',
+    addedByDay: { '2026-12-20': 30 },
+  });
+
+  // Once writes work again, addTime persists the full new-week state and heals disk.
+  failWrites = false;
+  const healed = store.addTime(5, at(2026, 12, 21, 9, 1));
+  assert.equal(healed.ok, true);
+  assert.deepEqual(JSON.parse(fs.readFileSync(filePath, 'utf8')), {
+    version: 1,
+    weekStart: '2026-12-21',
+    addedByDay: { '2026-12-21': 5 },
+  });
+  assert.equal(S.spentMinutes(store.getState(at(2026, 12, 21, 9, 2))), 5);
+});
+
 test('rollover while open normalizes and persists', (t) => {
   const filePath = tempStateFile(t);
   const store = new StateStore({ filePath, now: () => at(2026, 12, 20, 23, 59) });

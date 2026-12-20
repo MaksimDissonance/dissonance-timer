@@ -1,7 +1,11 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { buildSnapshot, createEmptyState } = require('../../src/schedule.js');
-const { buildTrayTooltip, buildTrayMenuTemplate } = require('../../src/tray-menu.js');
+const {
+  buildTrayTooltip,
+  buildTrayMenuTemplate,
+  buildTrayMenuKey,
+} = require('../../src/tray-menu.js');
 
 const at = (y, mo, d, h = 0, mi = 0, s = 0, ms = 0) => new Date(y, mo - 1, d, h, mi, s, ms);
 
@@ -29,6 +33,72 @@ test('buildTrayTooltip formats the countdown and the overdue state', () => {
   const after = snapshotAt(at(2026, 12, 20, 21, 5));
   assert.equal(after.overdue, true);
   assert.equal(buildTrayTooltip(after), 'Dissonance Timer · выключение…');
+});
+
+test('buildTrayMenuKey follows the displayed second and menu-relevant state', () => {
+  const TWO_H14M5S = ((2 * 60 + 14) * 60 + 5) * 1000;
+  // 18:45:54.100 -> 2 h 14 min 5.900 s left; displayed countdown 02:14:05.
+  const base = snapshotAt(at(2026, 12, 20, 18, 45, 54, 100));
+  // 18:45:54.900 -> 2 h 14 min 5.100 s left; still displayed 02:14:05.
+  const sameSecond = snapshotAt(at(2026, 12, 20, 18, 45, 54, 900));
+  // 18:45:55.050 -> 2 h 14 min 4.950 s left; displayed countdown 02:14:04.
+  const nextSecond = snapshotAt(at(2026, 12, 20, 18, 45, 55, 50));
+
+  assert.equal(base.remainingMs, TWO_H14M5S + 900);
+  assert.equal(sameSecond.remainingMs, TWO_H14M5S + 100);
+  assert.equal(nextSecond.remainingMs, TWO_H14M5S - 50);
+
+  // Same displayed second and state -> same key (no needless rebuild).
+  assert.equal(buildTrayMenuKey(base), buildTrayMenuKey(sameSecond));
+  // Displayed second ticked -> different key (menu must rebuild).
+  assert.notEqual(buildTrayMenuKey(base), buildTrayMenuKey(nextSecond));
+
+  // Overdue flip.
+  const overdue = snapshotAt(at(2026, 12, 20, 21, 0, 0));
+  assert.equal(overdue.overdue, true);
+  assert.notEqual(buildTrayMenuKey(base), buildTrayMenuKey({ ...base, overdue: true }));
+  assert.notEqual(
+    buildTrayMenuKey(snapshotAt(at(2026, 12, 20, 20, 59, 59, 999))),
+    buildTrayMenuKey(overdue)
+  );
+  // The overdue key is stable while overdue with the same state.
+  assert.equal(
+    buildTrayMenuKey(overdue),
+    buildTrayMenuKey(snapshotAt(at(2026, 12, 20, 21, 30, 0)))
+  );
+
+  // Deadline / extension change.
+  const extended = snapshotAt(at(2026, 12, 20, 18, 45, 54, 100), { '2026-12-20': 10 });
+  assert.equal(extended.extensionMinutes, 10);
+  assert.equal(extended.deadlineTime, '21:10');
+  assert.notEqual(buildTrayMenuKey(base), buildTrayMenuKey(extended));
+  assert.notEqual(
+    buildTrayMenuKey(base),
+    buildTrayMenuKey({
+      ...base,
+      deadlineAt: new Date(Date.parse(base.deadlineAt) + 60000).toISOString(),
+    })
+  );
+  assert.notEqual(buildTrayMenuKey(base), buildTrayMenuKey({ ...base, extensionMinutes: 10 }));
+
+  // Budget / spent change.
+  const budgetChanged = snapshotAt(at(2026, 12, 20, 18, 45, 54, 100), { '2026-12-18': 25 });
+  assert.equal(budgetChanged.spentMinutes, 25);
+  assert.equal(budgetChanged.remainingBudget, 5);
+  assert.notEqual(buildTrayMenuKey(base), buildTrayMenuKey(budgetChanged));
+  assert.notEqual(buildTrayMenuKey(base), buildTrayMenuKey({ ...base, remainingBudget: 25 }));
+  assert.notEqual(
+    buildTrayMenuKey(base),
+    buildTrayMenuKey({ ...base, spentMinutes: 5, remainingBudget: 25 })
+  );
+
+  // The status row renders the snapshot's current displayed countdown.
+  const statusLabel = (snapshot) =>
+    nonSeparatorItems(buildTrayMenuTemplate(snapshot, { onOpen() {}, onAdd() {} }))[0].label;
+  assert.equal(statusLabel(base), 'До выключения: 02:14:05');
+  assert.equal(statusLabel(sameSecond), 'До выключения: 02:14:05');
+  assert.equal(statusLabel(nextSecond), 'До выключения: 02:14:04');
+  assert.equal(statusLabel(overdue), 'Выключение…');
 });
 
 test('buildTrayMenuTemplate labels contain no exit/stop/cancel', () => {

@@ -118,7 +118,7 @@ test('rescheduleFallback calls PowerShell hidden and serializes calls in order',
 
   for (const call of calls) {
     assert.equal(call.file, 'powershell.exe');
-    assert.deepEqual(call.options, { windowsHide: true });
+    assert.deepEqual(call.options, { windowsHide: true, timeout: 30000 });
     assert.notEqual(call.options.shell, true);
   }
   assert.equal(warnings.length, 0);
