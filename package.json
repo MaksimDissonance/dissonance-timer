@@ -4,6 +4,7 @@
   "version": "1.0.0",
   "private": true,
   "description": "Ежедневное выключение компьютера в 21:00 с ограниченным добавлением времени",
+  "author": "Dissonance Timer",
   "main": "src/main.js",
   "scripts": {
     "start": "electron .",
@@ -20,5 +21,25 @@
     "playwright-core": "^1.66.1",
     "png-to-ico": "^3.0.2",
     "sharp": "^0.35.6"
+  },
+  "build": {
+    "appId": "com.dissonance.timer",
+    "productName": "Dissonance Timer",
+    "copyright": "Copyright © 2026 Dissonance Timer",
+    "directories": { "output": "release", "buildResources": "build" },
+    "files": ["src/**/*", "package.json"],
+    "asar": true,
+    "win": { "target": [{ "target": "nsis", "arch": ["x64"] }], "icon": "build/icon.ico" },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Dissonance Timer",
+      "runAfterFinish": true,
+      "uninstallDisplayName": "Dissonance Timer",
+      "artifactName": "Dissonance-Timer-Setup-${version}.${ext}"
+    }
   }
 }
